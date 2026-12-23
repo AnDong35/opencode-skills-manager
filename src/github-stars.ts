@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
+import { fetchGithub, loadConfig, validateConfig, type PluginConfig } from "./config.js"
 
 export interface StarTarget {
   id: string
@@ -29,7 +30,6 @@ interface FetchResult {
 
 const STARS_TTL_MS = 24 * 60 * 60 * 1000
 const FAILURE_RETRY_MS = 10 * 60 * 1000
-const FETCH_TIMEOUT_MS = 3000
 const FETCH_CONCURRENCY = 4
 const GH_TOKEN_TIMEOUT_MS = 4000
 
@@ -88,7 +88,7 @@ function readLockRepos(): Map<string, string> {
   return repos
 }
 
-function readGhToken(): string | null {
+export function readGhToken(): string | null {
   if (ghTokenLoaded) return ghTokenValue
   ghTokenLoaded = true
   try {
@@ -106,20 +106,10 @@ function readGhToken(): string | null {
   return ghTokenValue
 }
 
-async function fetchRepoStars(repo: string, token: string | null): Promise<FetchResult> {
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-    "User-Agent": "OpenCode-Skills-Manager",
-    "X-GitHub-Api-Version": "2022-11-28",
-  }
-  if (token) headers.Authorization = `Bearer ${token}`
-
+async function fetchRepoStars(repo: string, token: string | null, config: PluginConfig): Promise<FetchResult> {
   let response: Response
   try {
-    response = await fetch(`https://api.github.com/repos/${repo}`, {
-      headers,
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    })
+    response = await fetchGithub(`https://api.github.com/repos/${repo}`, config, token)
   } catch {
     return { ok: false, stars: null, rateLimited: false }
   }
@@ -193,6 +183,7 @@ async function refreshCache(repos: string[]): Promise<StarsCache> {
   const now = Date.now()
   const needed = repos.filter((repo) => isStale(cache.repos[repo.toLowerCase()], now))
   if (needed.length === 0) return cache
+  const config = loadConfig()
 
   let token: string | null = null
   const applyResult = (repo: string, result: FetchResult) => {
@@ -212,21 +203,21 @@ async function refreshCache(repos: string[]): Promise<StarsCache> {
 
   const firstPass = await mapLimit(needed, FETCH_CONCURRENCY, async (repo) => ({
     repo,
-    result: await fetchRepoStars(repo, null),
+    result: await fetchRepoStars(repo, null, config),
   }))
   const rateLimited = firstPass.filter((entry) => entry.result.rateLimited).map((entry) => entry.repo)
   for (const entry of firstPass) {
     if (!entry.result.rateLimited) applyResult(entry.repo, entry.result)
   }
 
-  // Anonymous quota exhausted: read the local `gh` CLI token if available and retry those repos.
-  if (rateLimited.length > 0) {
+  // Anonymous quota exhausted: read the local `gh` CLI token if enabled and retry those repos.
+  if (rateLimited.length > 0 && config.useGhToken) {
     token = readGhToken()
   }
   if (rateLimited.length > 0 && token) {
     const retried = await mapLimit(rateLimited, FETCH_CONCURRENCY, async (repo) => ({
       repo,
-      result: await fetchRepoStars(repo, token),
+      result: await fetchRepoStars(repo, token, config),
     }))
     for (const entry of retried) applyResult(entry.repo, entry.result)
   } else {
@@ -235,6 +226,47 @@ async function refreshCache(repos: string[]): Promise<StarsCache> {
 
   writeCache(cache)
   return cache
+}
+
+export function clearStarsCache(): string | null {
+  const file = cachePath()
+  try {
+    if (existsSync(file)) {
+      rmSync(file, { force: true })
+      return file
+    }
+  } catch {}
+  return null
+}
+
+export interface ConnectionTestResult {
+  ok: boolean
+  latencyMs: number
+  message: string
+}
+
+export async function testGithubConnection(input?: unknown): Promise<ConnectionTestResult> {
+  const validated = input === undefined ? { ok: true, config: loadConfig(), message: "" } : validateConfig(input)
+  if (!validated.ok) return { ok: false, latencyMs: 0, message: validated.message }
+  const config = validated.config
+  const token = config.useGhToken ? readGhToken() : null
+  const started = Date.now()
+  try {
+    const response = await fetchGithub("https://api.github.com/rate_limit", config, token)
+    const latencyMs = Date.now() - started
+    if (response.ok) return { ok: true, latencyMs, message: `HTTP ${response.status}` }
+    let text = ""
+    try {
+      text = await response.text()
+    } catch {}
+    return {
+      ok: false,
+      latencyMs,
+      message: `HTTP ${response.status}${text ? `: ${text.slice(0, 160)}` : ""}`,
+    }
+  } catch (error) {
+    return { ok: false, latencyMs: Date.now() - started, message: String(error).slice(0, 200) }
+  }
 }
 
 /**

@@ -64,10 +64,11 @@ interface StatsResult {
   unusedTotal: number
   unused: SkillStats[]
   catalog: CatalogSkill[]
+  updates: UpdateSkill[]
   skillDirs: { npx: string; opencode: string; claude: string }
 }
 
-interface CatalogSkill {
+export interface CatalogSkill {
   id: string
   total: number
   lastUsed: string | null
@@ -76,6 +77,12 @@ interface CatalogSkill {
   author: string
   repo: string | null
   stars: number | null
+}
+
+export interface UpdateSkill extends CatalogSkill {
+  currentUpdatedAt: string | null
+  latestUpdatedAt: string | null
+  daysBehind: number | null
 }
 
 interface UninstallResult {
@@ -92,7 +99,7 @@ function homeDir(): string {
   return process.env.OPENCODE_SKILL_USAGE_HOME || homedir()
 }
 
-function skillsDirs() {
+export function skillsDirs() {
   const home = homeDir()
   const xdgConfig = process.env.XDG_CONFIG_HOME
   return {
@@ -502,6 +509,7 @@ export function collectStats(input: StatsInput, options: StatsOptions = {}): Sta
     unusedTotal: unusedPool.length,
     unused,
     catalog,
+    updates: [],
     skillDirs: {
       npx: dirs.npx,
       opencode: dirs.opencode,

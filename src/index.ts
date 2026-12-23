@@ -1,6 +1,8 @@
 import { Plugin } from "@opencode/plugin"
-import { attachGithubStars } from "./github-stars.js"
+import { loadConfig, saveConfig } from "./config.js"
+import { attachGithubStars, clearStarsCache, testGithubConnection } from "./github-stars.js"
 import { SkillUsageRpc } from "./rpc.js"
+import { clearUpdatesCache, collectOutdatedSkills, upgradeSkill } from "./skill-updates.js"
 import { collectStats, uninstallSkill } from "./stats.js"
 
 const FALLBACK_BUILTIN_IDS = ["browser", "opencode", "report"]
@@ -39,9 +41,45 @@ export default Plugin.define({
           registered: catalog.registered,
         })
         await attachGithubStars([result.skills, result.unused, result.catalog])
+        result.updates = await collectOutdatedSkills(result.catalog)
         return result
       },
       uninstall: async (input) => uninstallSkill(input as { skill: string }),
+      upgrade: async (input) => upgradeSkill(input as { skill: string }),
+      getSettings: async () => loadConfig(),
+      saveSettings: async (input) => {
+        const before = loadConfig()
+        const result = saveConfig(input)
+        if (result.ok) {
+          const networkKeys = [
+            "githubMode",
+            "githubMirrorUrl",
+            "proxyEnabled",
+            "proxyProtocol",
+            "proxyHost",
+            "proxyPort",
+            "useGhToken",
+          ] as const
+          const networkChanged = networkKeys.some((key) => before[key] !== result.config[key])
+          if (networkChanged) {
+            clearStarsCache()
+            clearUpdatesCache()
+          }
+        }
+        return result
+      },
+      testConnection: async (input) => testGithubConnection(input),
+      clearCache: async () => {
+        const removed: string[] = []
+        const stars = clearStarsCache()
+        if (stars) removed.push(stars)
+        const updates = clearUpdatesCache()
+        if (updates) removed.push(updates)
+        return { ok: true, removed }
+      },
     })
+
+    // Warm the update-check cache in the background so the first panel open is fast.
+    void collectOutdatedSkills([]).catch(() => {})
   },
 })

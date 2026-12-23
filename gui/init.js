@@ -2,13 +2,34 @@ const plugin = require("@opencode/plugin")
 const ui = require("@opencode/ui")
 
 /**
- * @typedef {"usage" | "unused" | "favorites"} TabId
+ * @typedef {"usage" | "unused" | "favorites" | "updates"} TabId
  * @typedef {{ days: string, sort: string, includeBuiltins: boolean, tab: TabId, fontSize: string, language: string }} Prefs
  * @typedef {{ date: string, calls: number }} DayTotal
  * @typedef {{ date: string, count: number }} SkillDay
  * @typedef {{ npx: boolean, opencode: boolean, claude: boolean }} InstalledState
  * @typedef {{ id: string, total: number, daily: SkillDay[], installed: InstalledState, builtin: boolean, author: string, repo: string | null, stars: number | null }} SkillStat
  * @typedef {{ id: string, total: number, lastUsed: string | null, installed: InstalledState, builtin: boolean, author: string, repo: string | null, stars: number | null }} CatalogSkill
+ * @typedef {{ id: string, total: number, lastUsed: string | null, installed: InstalledState, builtin: boolean, author: string, repo: string | null, stars: number | null, currentUpdatedAt: string | null, latestUpdatedAt: string | null, daysBehind: number | null }} UpdateSkill
+ * @typedef {{
+ *   githubMode: "direct" | "ghproxy" | "custom",
+ *   githubMirrorUrl: string,
+ *   proxyEnabled: boolean,
+ *   proxyProtocol: "http" | "https" | "socks5",
+ *   proxyHost: string,
+ *   proxyPort: number,
+ *   timeoutMs: number,
+ *   useGhToken: boolean,
+ *   updatesCacheTtlHours: number,
+ * }} PluginConfig
+ * @typedef {{
+ *   loaded: boolean,
+ *   loading: boolean,
+ *   saving: boolean,
+ *   error: string,
+ *   config: PluginConfig | null,
+ *   status: string,
+ *   statusOk: boolean,
+ * }} SettingsState
  * @typedef {{
  *   generatedAt: number,
  *   days: number | null,
@@ -22,6 +43,7 @@ const ui = require("@opencode/ui")
  *   unusedTotal: number,
  *   unused: SkillStat[],
  *   catalog: CatalogSkill[],
+ *   updates: UpdateSkill[],
  *   skillDirs: { npx: string, opencode: string, claude: string },
  * }} StatsData
  * @typedef {{
@@ -31,10 +53,12 @@ const ui = require("@opencode/ui")
  *   error: string,
  *   data: StatsData | null,
  *   uninstalling: string,
+ *   upgrading: string,
  *   unusedPage: number,
  *   favoritesPage: number,
- *   authorFilters: { usage: string[] | null, favorites: string[] | null, unused: string[] | null },
- *   authorFilterOpen: { usage: boolean, favorites: boolean, unused: boolean },
+ *   updatesPage: number,
+ *   authorFilters: { usage: string[] | null, favorites: string[] | null, unused: string[] | null, updates: string[] | null },
+ *   authorFilterOpen: { usage: boolean, favorites: boolean, unused: boolean, updates: boolean },
  * }} PanelState
  */
 
@@ -50,7 +74,7 @@ const DEFAULT_PREFS = {
   fontSize: "default",
   language: "auto",
 }
-const TAB_IDS = ["usage", "favorites", "unused"]
+const TAB_IDS = ["usage", "favorites", "unused", "updates"]
 const LANGUAGE_OPTIONS = [
   { value: "auto", labelKey: "language.auto" },
   { value: "en", label: "English" },
@@ -89,6 +113,8 @@ const SORT_OPTIONS = [
   { value: "name_asc", labelKey: "sort.nameAsc" },
   { value: "name_desc", labelKey: "sort.nameDesc" },
 ]
+const UPDATE_SORT_OPTION = { value: "updates_desc", labelKey: "sort.updatesDesc" }
+const UPDATES_SORT_OPTIONS = [...SORT_OPTIONS, UPDATE_SORT_OPTION]
 
 /** @type {Record<string, Record<string, string>>} */
 const I18N = {
@@ -196,6 +222,67 @@ const I18N = {
     "uninstall.successTitle": "Skill uninstalled",
     "uninstall.removed": "Removed \"{id}\"",
     "uninstall.failedTitle": "Uninstall failed",
+    "common.upgrade": "Update",
+    "common.upgrading": "Updating…",
+    "sort.updatesDesc": "Days behind: high to low",
+    "tab.updates": "Updates",
+    "time.today": "today",
+    "time.dayAgoOne": "1 day ago",
+    "time.daysAgo": "{days} days ago",
+    "update.current": "Current version: {date} ({relative})",
+    "update.latest": "Latest version: {date} ({relative})",
+    "update.behindOne": "1 day behind",
+    "update.behind": "{days} days behind",
+    "update.emptyTitle": "All skills are up to date",
+    "update.emptyHint": "No outdated GitHub skills were found.",
+    "update.emptyFilteredTitle": "No outdated skills match the selected authors",
+    "upgrade.successTitle": "Skill updated",
+    "upgrade.successBody": "\"{id}\" was updated",
+    "upgrade.failedTitle": "Update failed",
+    "settings.title": "Skills Manager",
+    "settings.subtitle": "Network, proxy and cache settings for GitHub requests",
+    "settings.save": "Save settings",
+    "settings.saving": "Saving…",
+    "settings.test": "Test connection",
+    "settings.testTitle": "Connection test",
+    "settings.testOk": "Connection OK ({ms} ms)",
+    "settings.testFailed": "Connection failed: {message}",
+    "settings.testFailedTitle": "Connection test failed",
+    "settings.saveFailedTitle": "Failed to save settings",
+    "settings.savedTitle": "Settings saved",
+    "settings.savedBody": "Network settings applied.",
+    "settings.cacheCleared": "Caches cleared; the next refresh queries GitHub again.",
+    "settings.cacheClearedTitle": "Caches cleared",
+    "settings.invalidMirror": "Custom mirror URL must start with http:// or https://",
+    "settings.invalidHost": "Proxy host is required when the proxy is enabled",
+    "settings.invalidPort": "Proxy port must be between 1 and 65535",
+    "settings.section.github": "GitHub connection",
+    "settings.section.proxy": "Proxy",
+    "settings.section.cache": "Updates & cache",
+    "settings.githubMode.title": "GitHub access",
+    "settings.githubMode.desc": "Use direct GitHub, the built-in gh-proxy mirror, or a custom mirror prefix.",
+    "settings.githubMode.direct": "GitHub direct (api.github.com)",
+    "settings.githubMode.ghproxy": "gh-proxy.com mirror",
+    "settings.githubMode.custom": "Custom mirror prefix",
+    "settings.mirrorUrl.title": "Mirror prefix URL",
+    "settings.mirrorUrl.desc": "The original GitHub URL is appended after this prefix, for example https://gh-proxy.com/.",
+    "settings.ghToken.title": "Use local gh token",
+    "settings.ghToken.desc": "Read `gh auth token` when available to avoid GitHub API rate limits.",
+    "settings.timeout.title": "Request timeout",
+    "settings.timeout.desc": "Timeout for GitHub API and file download requests.",
+    "settings.seconds": "{seconds}s",
+    "settings.proxyEnabled.title": "Enable proxy",
+    "settings.proxyEnabled.desc": "Used for GitHub API, file downloads and npx updates. Works together with direct GitHub or a mirror.",
+    "settings.proxyProtocol.title": "Proxy protocol",
+    "settings.proxyHost.title": "Proxy host",
+    "settings.proxyPort.title": "Proxy port",
+    "settings.cacheTtl.title": "Update check cache TTL",
+    "settings.cacheTtl.desc": "How long outdated-skill check results are cached.",
+    "settings.hours": "{hours}h",
+    "settings.days": "{days}d",
+    "settings.clearCache.title": "Clear caches",
+    "settings.clearCache.desc": "Clear cached GitHub stars and update-check results; the next refresh queries GitHub again.",
+    "settings.clearCacheButton": "Clear now",
     "loading.reading": "Reading local session history…",
   },
   "zh-CN": {
@@ -302,6 +389,67 @@ const I18N = {
     "uninstall.successTitle": "已卸载 skill",
     "uninstall.removed": "已移除“{id}”",
     "uninstall.failedTitle": "卸载失败",
+    "common.upgrade": "升级",
+    "common.upgrading": "升级中…",
+    "sort.updatesDesc": "更新落后天数：从高到低",
+    "tab.updates": "待更新",
+    "time.today": "今天",
+    "time.dayAgoOne": "1 天前",
+    "time.daysAgo": "{days} 天前",
+    "update.current": "当前版本：{date}（{relative}）",
+    "update.latest": "最新版本：{date}（{relative}）",
+    "update.behindOne": "落后 1 天",
+    "update.behind": "落后 {days} 天",
+    "update.emptyTitle": "所有 skill 都是最新版",
+    "update.emptyHint": "没有发现可更新的 GitHub skill。",
+    "update.emptyFilteredTitle": "没有符合所选作者的待更新 skill",
+    "upgrade.successTitle": "已更新 skill",
+    "upgrade.successBody": "“{id}” 已更新",
+    "upgrade.failedTitle": "更新失败",
+    "settings.title": "Skills Manager",
+    "settings.subtitle": "GitHub 请求的网络、代理与缓存设置",
+    "settings.save": "保存设置",
+    "settings.saving": "保存中…",
+    "settings.test": "测试连接",
+    "settings.testTitle": "连接测试",
+    "settings.testOk": "连接成功（{ms} ms）",
+    "settings.testFailed": "连接失败：{message}",
+    "settings.testFailedTitle": "连接测试失败",
+    "settings.saveFailedTitle": "保存设置失败",
+    "settings.savedTitle": "设置已保存",
+    "settings.savedBody": "网络设置已生效。",
+    "settings.cacheCleared": "缓存已清除，下次刷新会重新请求 GitHub。",
+    "settings.cacheClearedTitle": "缓存已清除",
+    "settings.invalidMirror": "自定义镜像前缀必须以 http:// 或 https:// 开头",
+    "settings.invalidHost": "启用代理时必须填写代理地址",
+    "settings.invalidPort": "代理端口必须在 1–65535 之间",
+    "settings.section.github": "GitHub 连接",
+    "settings.section.proxy": "代理",
+    "settings.section.cache": "更新与缓存",
+    "settings.githubMode.title": "GitHub 访问方式",
+    "settings.githubMode.desc": "使用 GitHub 直连、内置 gh-proxy 镜像，或自定义镜像前缀。",
+    "settings.githubMode.direct": "GitHub 直连（api.github.com）",
+    "settings.githubMode.ghproxy": "gh-proxy.com 镜像",
+    "settings.githubMode.custom": "自定义镜像前缀",
+    "settings.mirrorUrl.title": "镜像前缀 URL",
+    "settings.mirrorUrl.desc": "原始 GitHub URL 会拼接在该前缀后面，例如 https://gh-proxy.com/。",
+    "settings.ghToken.title": "使用本机 gh token",
+    "settings.ghToken.desc": "可用时读取 `gh auth token`，避免 GitHub API 限流。",
+    "settings.timeout.title": "请求超时",
+    "settings.timeout.desc": "GitHub API 和文件下载请求的超时时间。",
+    "settings.seconds": "{seconds} 秒",
+    "settings.proxyEnabled.title": "启用代理",
+    "settings.proxyEnabled.desc": "用于 GitHub API、文件下载和 npx 更新；可与 GitHub 直连或镜像搭配使用。",
+    "settings.proxyProtocol.title": "代理协议",
+    "settings.proxyHost.title": "代理地址",
+    "settings.proxyPort.title": "代理端口",
+    "settings.cacheTtl.title": "更新检查缓存时间",
+    "settings.cacheTtl.desc": "待更新检查结果的缓存时长。",
+    "settings.hours": "{hours} 小时",
+    "settings.days": "{days} 天",
+    "settings.clearCache.title": "清除缓存",
+    "settings.clearCache.desc": "清除 GitHub star 与待更新检查缓存；下次刷新会重新请求 GitHub。",
+    "settings.clearCacheButton": "立即清除",
     "loading.reading": "正在读取本地会话历史…",
   },
   "zh-TW": {
@@ -408,6 +556,67 @@ const I18N = {
     "uninstall.successTitle": "已解除安裝 skill",
     "uninstall.removed": "已移除「{id}」",
     "uninstall.failedTitle": "解除安裝失敗",
+    "common.upgrade": "升級",
+    "common.upgrading": "升級中…",
+    "sort.updatesDesc": "更新落後天數：從高到低",
+    "tab.updates": "待更新",
+    "time.today": "今天",
+    "time.dayAgoOne": "1 天前",
+    "time.daysAgo": "{days} 天前",
+    "update.current": "目前版本：{date}（{relative}）",
+    "update.latest": "最新版本：{date}（{relative}）",
+    "update.behindOne": "落後 1 天",
+    "update.behind": "落後 {days} 天",
+    "update.emptyTitle": "所有 skill 都是最新版",
+    "update.emptyHint": "沒有發現可更新的 GitHub skill。",
+    "update.emptyFilteredTitle": "沒有符合所選作者的待更新 skill",
+    "upgrade.successTitle": "已更新 skill",
+    "upgrade.successBody": "「{id}」已更新",
+    "upgrade.failedTitle": "更新失敗",
+    "settings.title": "Skills Manager",
+    "settings.subtitle": "GitHub 請求的網路、代理與快取設定",
+    "settings.save": "儲存設定",
+    "settings.saving": "儲存中…",
+    "settings.test": "測試連線",
+    "settings.testTitle": "連線測試",
+    "settings.testOk": "連線成功（{ms} ms）",
+    "settings.testFailed": "連線失敗：{message}",
+    "settings.testFailedTitle": "連線測試失敗",
+    "settings.saveFailedTitle": "儲存設定失敗",
+    "settings.savedTitle": "設定已儲存",
+    "settings.savedBody": "網路設定已生效。",
+    "settings.cacheCleared": "快取已清除，下次重新整理會再次請求 GitHub。",
+    "settings.cacheClearedTitle": "快取已清除",
+    "settings.invalidMirror": "自訂鏡像前綴必須以 http:// 或 https:// 開頭",
+    "settings.invalidHost": "啟用代理時必須填寫代理位址",
+    "settings.invalidPort": "代理連接埠必須在 1–65535 之間",
+    "settings.section.github": "GitHub 連線",
+    "settings.section.proxy": "代理",
+    "settings.section.cache": "更新與快取",
+    "settings.githubMode.title": "GitHub 存取方式",
+    "settings.githubMode.desc": "使用 GitHub 直連、內建 gh-proxy 鏡像，或自訂鏡像前綴。",
+    "settings.githubMode.direct": "GitHub 直連（api.github.com）",
+    "settings.githubMode.ghproxy": "gh-proxy.com 鏡像",
+    "settings.githubMode.custom": "自訂鏡像前綴",
+    "settings.mirrorUrl.title": "鏡像前綴 URL",
+    "settings.mirrorUrl.desc": "原始 GitHub URL 會拼接在該前綴後面，例如 https://gh-proxy.com/。",
+    "settings.ghToken.title": "使用本機 gh token",
+    "settings.ghToken.desc": "可用時讀取 `gh auth token`，避免 GitHub API 限流。",
+    "settings.timeout.title": "請求逾時",
+    "settings.timeout.desc": "GitHub API 與檔案下載請求的逾時時間。",
+    "settings.seconds": "{seconds} 秒",
+    "settings.proxyEnabled.title": "啟用代理",
+    "settings.proxyEnabled.desc": "用於 GitHub API、檔案下載與 npx 更新；可與 GitHub 直連或鏡像搭配使用。",
+    "settings.proxyProtocol.title": "代理協定",
+    "settings.proxyHost.title": "代理位址",
+    "settings.proxyPort.title": "代理連接埠",
+    "settings.cacheTtl.title": "更新檢查快取時間",
+    "settings.cacheTtl.desc": "待更新檢查結果的快取時長。",
+    "settings.hours": "{hours} 小時",
+    "settings.days": "{days} 天",
+    "settings.clearCache.title": "清除快取",
+    "settings.clearCache.desc": "清除 GitHub star 與待更新檢查快取；下次重新整理會再次請求 GitHub。",
+    "settings.clearCacheButton": "立即清除",
     "loading.reading": "正在讀取本機工作階段歷史…",
   },
   ko: {
@@ -514,6 +723,67 @@ const I18N = {
     "uninstall.successTitle": "스킬 제거됨",
     "uninstall.removed": "\"{id}\" 제거됨",
     "uninstall.failedTitle": "제거 실패",
+    "common.upgrade": "업데이트",
+    "common.upgrading": "업데이트 중…",
+    "sort.updatesDesc": "업데이트 지연일: 높은 순",
+    "tab.updates": "업데이트",
+    "time.today": "오늘",
+    "time.dayAgoOne": "1일 전",
+    "time.daysAgo": "{days}일 전",
+    "update.current": "현재 버전: {date} ({relative})",
+    "update.latest": "최신 버전: {date} ({relative})",
+    "update.behindOne": "1일 뒤처짐",
+    "update.behind": "{days}일 뒤처짐",
+    "update.emptyTitle": "모든 스킬이 최신 상태입니다",
+    "update.emptyHint": "업데이트 가능한 GitHub 스킬이 없습니다.",
+    "update.emptyFilteredTitle": "선택한 작성자와 일치하는 업데이트 스킬이 없습니다",
+    "upgrade.successTitle": "스킬 업데이트됨",
+    "upgrade.successBody": "\"{id}\" 업데이트됨",
+    "upgrade.failedTitle": "업데이트 실패",
+    "settings.title": "Skills Manager",
+    "settings.subtitle": "GitHub 요청을 위한 네트워크, 프록시 및 캐시 설정",
+    "settings.save": "설정 저장",
+    "settings.saving": "저장 중…",
+    "settings.test": "연결 테스트",
+    "settings.testTitle": "연결 테스트",
+    "settings.testOk": "연결 성공({ms} ms)",
+    "settings.testFailed": "연결 실패: {message}",
+    "settings.testFailedTitle": "연결 테스트 실패",
+    "settings.saveFailedTitle": "설정 저장 실패",
+    "settings.savedTitle": "설정 저장됨",
+    "settings.savedBody": "네트워크 설정이 적용되었습니다.",
+    "settings.cacheCleared": "캐시가 지워졌습니다. 다음 새로고침 시 GitHub에 다시 요청합니다.",
+    "settings.cacheClearedTitle": "캐시 지워짐",
+    "settings.invalidMirror": "사용자 지정 미러 URL은 http:// 또는 https://로 시작해야 합니다",
+    "settings.invalidHost": "프록시를 사용할 때 프록시 호스트가 필요합니다",
+    "settings.invalidPort": "프록시 포트는 1~65535 사이여야 합니다",
+    "settings.section.github": "GitHub 연결",
+    "settings.section.proxy": "프록시",
+    "settings.section.cache": "업데이트 및 캐시",
+    "settings.githubMode.title": "GitHub 액세스",
+    "settings.githubMode.desc": "GitHub 직접 연결, 내장 gh-proxy 미러 또는 사용자 지정 미러 프리픽스를 사용합니다.",
+    "settings.githubMode.direct": "GitHub 직접 연결(api.github.com)",
+    "settings.githubMode.ghproxy": "gh-proxy.com 미러",
+    "settings.githubMode.custom": "사용자 지정 미러 프리픽스",
+    "settings.mirrorUrl.title": "미러 프리픽스 URL",
+    "settings.mirrorUrl.desc": "원본 GitHub URL이 이 프리픽스 뒤에 붙습니다. 예: https://gh-proxy.com/.",
+    "settings.ghToken.title": "로컬 gh 토큰 사용",
+    "settings.ghToken.desc": "사용 가능한 경우 `gh auth token`을 읽어 GitHub API 속도 제한을 피합니다.",
+    "settings.timeout.title": "요청 시간 초과",
+    "settings.timeout.desc": "GitHub API 및 파일 다운로드 요청의 시간 초과입니다.",
+    "settings.seconds": "{seconds}초",
+    "settings.proxyEnabled.title": "프록시 사용",
+    "settings.proxyEnabled.desc": "GitHub API, 파일 다운로드, npx 업데이트에 사용됩니다. GitHub 직접 연결 또는 미러와 함께 사용할 수 있습니다.",
+    "settings.proxyProtocol.title": "프록시 프로토콜",
+    "settings.proxyHost.title": "프록시 호스트",
+    "settings.proxyPort.title": "프록시 포트",
+    "settings.cacheTtl.title": "업데이트 확인 캐시 TTL",
+    "settings.cacheTtl.desc": "업데이트 확인 결과를 캐시하는 시간입니다.",
+    "settings.hours": "{hours}시간",
+    "settings.days": "{days}일",
+    "settings.clearCache.title": "캐시 지우기",
+    "settings.clearCache.desc": "캐시된 GitHub 스타와 업데이트 확인 결과를 지웁니다. 다음 새로고침 시 GitHub에 다시 요청합니다.",
+    "settings.clearCacheButton": "지금 지우기",
     "loading.reading": "로컬 세션 기록을 읽는 중…",
   },
   ja: {
@@ -620,6 +890,67 @@ const I18N = {
     "uninstall.successTitle": "スキルをアンインストールしました",
     "uninstall.removed": "「{id}」を削除しました",
     "uninstall.failedTitle": "アンインストール失敗",
+    "common.upgrade": "更新",
+    "common.upgrading": "更新中…",
+    "sort.updatesDesc": "更新の遅れ日数: 多い順",
+    "tab.updates": "更新あり",
+    "time.today": "今日",
+    "time.dayAgoOne": "1 日前",
+    "time.daysAgo": "{days} 日前",
+    "update.current": "現在のバージョン: {date}（{relative}）",
+    "update.latest": "最新バージョン: {date}（{relative}）",
+    "update.behindOne": "1 日遅れ",
+    "update.behind": "{days} 日遅れ",
+    "update.emptyTitle": "すべてのスキルが最新です",
+    "update.emptyHint": "更新可能な GitHub スキルはありません。",
+    "update.emptyFilteredTitle": "選択した作者に一致する更新スキルがありません",
+    "upgrade.successTitle": "スキルを更新しました",
+    "upgrade.successBody": "「{id}」を更新しました",
+    "upgrade.failedTitle": "更新失敗",
+    "settings.title": "Skills Manager",
+    "settings.subtitle": "GitHub リクエストのネットワーク、プロキシ、キャッシュ設定",
+    "settings.save": "設定を保存",
+    "settings.saving": "保存中…",
+    "settings.test": "接続テスト",
+    "settings.testTitle": "接続テスト",
+    "settings.testOk": "接続成功（{ms} ms）",
+    "settings.testFailed": "接続失敗: {message}",
+    "settings.testFailedTitle": "接続テスト失敗",
+    "settings.saveFailedTitle": "設定の保存に失敗",
+    "settings.savedTitle": "設定を保存しました",
+    "settings.savedBody": "ネットワーク設定を適用しました。",
+    "settings.cacheCleared": "キャッシュを消去しました。次回の更新時に GitHub へ再問い合わせします。",
+    "settings.cacheClearedTitle": "キャッシュを消去しました",
+    "settings.invalidMirror": "カスタムミラー URL は http:// または https:// で始まる必要があります",
+    "settings.invalidHost": "プロキシを有効にする場合はプロキシホストが必要です",
+    "settings.invalidPort": "プロキシポートは 1〜65535 の範囲で指定してください",
+    "settings.section.github": "GitHub 接続",
+    "settings.section.proxy": "プロキシ",
+    "settings.section.cache": "更新とキャッシュ",
+    "settings.githubMode.title": "GitHub へのアクセス",
+    "settings.githubMode.desc": "GitHub へ直接接続するか、内蔵の gh-proxy ミラー、またはカスタムミラープレフィックスを使用します。",
+    "settings.githubMode.direct": "GitHub 直接接続（api.github.com）",
+    "settings.githubMode.ghproxy": "gh-proxy.com ミラー",
+    "settings.githubMode.custom": "カスタムミラープレフィックス",
+    "settings.mirrorUrl.title": "ミラープレフィックス URL",
+    "settings.mirrorUrl.desc": "元の GitHub URL がこのプレフィックスの後ろに連結されます（例: https://gh-proxy.com/）。",
+    "settings.ghToken.title": "ローカル gh トークンを使用",
+    "settings.ghToken.desc": "利用可能な場合は `gh auth token` を読み、GitHub API のレート制限を回避します。",
+    "settings.timeout.title": "リクエストタイムアウト",
+    "settings.timeout.desc": "GitHub API とファイルダウンロードのタイムアウトです。",
+    "settings.seconds": "{seconds} 秒",
+    "settings.proxyEnabled.title": "プロキシを有効化",
+    "settings.proxyEnabled.desc": "GitHub API、ファイルダウンロード、npx 更新に使用します。GitHub 直接接続やミラーと併用できます。",
+    "settings.proxyProtocol.title": "プロキシプロトコル",
+    "settings.proxyHost.title": "プロキシホスト",
+    "settings.proxyPort.title": "プロキシポート",
+    "settings.cacheTtl.title": "更新チェックのキャッシュ TTL",
+    "settings.cacheTtl.desc": "更新ありチェック結果をキャッシュする時間です。",
+    "settings.hours": "{hours} 時間",
+    "settings.days": "{days} 日",
+    "settings.clearCache.title": "キャッシュを消去",
+    "settings.clearCache.desc": "キャッシュされた GitHub スターと更新チェック結果を消去します。次回の更新時に GitHub へ再問い合わせします。",
+    "settings.clearCacheButton": "今すぐ消去",
     "loading.reading": "ローカルセッション履歴を読み込み中…",
   },
 }
@@ -640,6 +971,12 @@ module.exports = plugin.defineWindow((ctx) => {
   const pageEditors = {
     unused: typeof ctx.CreateEditor === "function" ? ctx.CreateEditor("") : null,
     favorites: typeof ctx.CreateEditor === "function" ? ctx.CreateEditor("") : null,
+    updates: typeof ctx.CreateEditor === "function" ? ctx.CreateEditor("") : null,
+  }
+  const settingsEditors = {
+    mirror: typeof ctx.CreateEditor === "function" ? ctx.CreateEditor("") : null,
+    proxyHost: typeof ctx.CreateEditor === "function" ? ctx.CreateEditor("") : null,
+    proxyPort: typeof ctx.CreateEditor === "function" ? ctx.CreateEditor("") : null,
   }
 
   /** @param {string} tag */
@@ -736,11 +1073,12 @@ module.exports = plugin.defineWindow((ctx) => {
     const days = DAY_OPTIONS.some((option) => option.value === String(source.days))
       ? String(source.days)
       : DEFAULT_PREFS.days
-    const sort = SORT_OPTIONS.some((option) => option.value === String(source.sort))
-      ? String(source.sort)
-      : DEFAULT_PREFS.sort
     const includeBuiltins = source.includeBuiltins === true
     const tab = TAB_IDS.includes(String(source.tab)) ? /** @type {TabId} */ (String(source.tab)) : DEFAULT_PREFS.tab
+    const requestedSort = UPDATES_SORT_OPTIONS.some((option) => option.value === String(source.sort))
+      ? String(source.sort)
+      : DEFAULT_PREFS.sort
+    const sort = requestedSort === UPDATE_SORT_OPTION.value && tab !== "updates" ? DEFAULT_PREFS.sort : requestedSort
     const fontSize = FONT_SIZE_OPTIONS.some((option) => option.value === String(source.fontSize))
       ? String(source.fontSize)
       : DEFAULT_PREFS.fontSize
@@ -779,13 +1117,25 @@ module.exports = plugin.defineWindow((ctx) => {
     error: "",
     data: null,
     uninstalling: "",
+    upgrading: "",
     unusedPage: 1,
     favoritesPage: 1,
-    authorFilters: { usage: null, favorites: null, unused: null },
-    authorFilterOpen: { usage: false, favorites: false, unused: false },
+    updatesPage: 1,
+    authorFilters: { usage: null, favorites: null, unused: null, updates: null },
+    authorFilterOpen: { usage: false, favorites: false, unused: false, updates: false },
   }
   let loadSeq = 0
   let disposed = false
+  /** @type {SettingsState} */
+  let settingsState = {
+    loaded: false,
+    loading: false,
+    saving: false,
+    error: "",
+    config: null,
+    status: "",
+    statusOk: false,
+  }
   /** @type {{ date: string, calls: number, items: { id: string, count: number }[] } | null} */
   let hoveredBar = null
 
@@ -859,7 +1209,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const next = normalizePrefs({ ...state.prefs, sort: value })
     if (next.sort === state.prefs.sort) return
     savePrefs(next)
-    state = { ...state, unusedPage: 1, favoritesPage: 1 }
+    state = { ...state, unusedPage: 1, favoritesPage: 1, updatesPage: 1 }
     changed.Fire()
   }
 
@@ -880,7 +1230,7 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   /**
-   * @param {"unusedPage" | "favoritesPage"} key
+   * @param {"unusedPage" | "favoritesPage" | "updatesPage"} key
    * @param {number} page
    */
   function setPage(key, page) {
@@ -910,7 +1260,7 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   /**
-   * @param {"usage" | "favorites" | "unused"} tab
+   * @param {"usage" | "favorites" | "unused" | "updates"} tab
    * @param {Array<SkillStat | CatalogSkill>} items
    * @returns {Set<string>}
    */
@@ -931,17 +1281,18 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   /**
-   * @param {"usage" | "favorites" | "unused"} tab
+   * @param {"usage" | "favorites" | "unused" | "updates"} tab
    * @param {string[] | null} values
    */
   function setAuthorSelection(tab, values) {
     state = { ...state, authorFilters: { ...state.authorFilters, [tab]: values } }
     if (tab === "unused") state = { ...state, unusedPage: 1 }
     if (tab === "favorites") state = { ...state, favoritesPage: 1 }
+    if (tab === "updates") state = { ...state, updatesPage: 1 }
     changed.Fire()
   }
 
-  /** @param {"usage" | "favorites" | "unused"} tab */
+  /** @param {"usage" | "favorites" | "unused" | "updates"} tab */
   function toggleAuthorFilterOpen(tab) {
     state = {
       ...state,
@@ -951,7 +1302,7 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   /**
-   * @param {"usage" | "favorites" | "unused"} tab
+   * @param {"usage" | "favorites" | "unused" | "updates"} tab
    * @param {Array<SkillStat | CatalogSkill>} items
    * @param {string} value
    * @param {boolean} checked
@@ -966,7 +1317,7 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   /**
-   * @param {"usage" | "favorites" | "unused"} tab
+   * @param {"usage" | "favorites" | "unused" | "updates"} tab
    * @param {boolean} all
    */
   function setAllAuthors(tab, all) {
@@ -1015,6 +1366,7 @@ module.exports = plugin.defineWindow((ctx) => {
   function setTab(value) {
     const next = normalizePrefs({ ...state.prefs, tab: value })
     if (next.tab === state.prefs.tab) return
+    if (next.tab !== "updates" && next.sort === UPDATE_SORT_OPTION.value) next.sort = DEFAULT_PREFS.sort
     hoveredBar = null
     savePrefs(next)
     changed.Fire()
@@ -1083,8 +1435,34 @@ module.exports = plugin.defineWindow((ctx) => {
     await load()
   }
 
+  /** @param {string} id */
+  async function upgradeSkill(id) {
+    if (state.upgrading || state.uninstalling) return
+    state = { ...state, upgrading: id }
+    changed.Fire()
+
+    let res
+    try {
+      res = await Server.RpcAsync(RPC_ID, "upgrade", { skill: id })
+    } catch (error) {
+      res = { ok: false, error: String(error) }
+    }
+    if (disposed) return
+
+    const result = res && res.ok ? rpcOutput(res) : null
+    if (result && result.ok) {
+      Toast.Success(t("upgrade.successTitle"), t("upgrade.successBody", { id }))
+    } else {
+      const message = result && result.message ? result.message : res && res.error ? String(res.error) : t("error.unknown")
+      Toast.Error(t("upgrade.failedTitle"), message)
+    }
+
+    state = { ...state, upgrading: "" }
+    await load()
+  }
+
   /**
-   * @template {{ id: string, total: number, stars: number | null }} T
+   * @template {{ id: string, total: number, stars: number | null, daysBehind?: number | null }} T
    * @param {T[]} skills
    * @param {string} sort
    * @returns {T[]}
@@ -1096,6 +1474,13 @@ module.exports = plugin.defineWindow((ctx) => {
       list.sort(
         (a, b) =>
           (b.stars ?? -1) - (a.stars ?? -1) ||
+          b.total - a.total ||
+          a.id.localeCompare(b.id),
+      )
+    } else if (sort === "updates_desc") {
+      list.sort(
+        (a, b) =>
+          (b.daysBehind ?? -1) - (a.daysBehind ?? -1) ||
           b.total - a.total ||
           a.id.localeCompare(b.id),
       )
@@ -1124,6 +1509,23 @@ module.exports = plugin.defineWindow((ctx) => {
     /** @param {number} value */
     const pad = (value) => String(value).padStart(2, "0")
     return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  }
+
+  /** @param {string | null} value */
+  function formatDate(value) {
+    if (!value) return t("common.unknown")
+    return String(value).slice(0, 10)
+  }
+
+  /** @param {string | null} value */
+  function relativeDays(value) {
+    if (!value) return t("common.unknown")
+    const ms = Date.parse(value)
+    if (!Number.isFinite(ms)) return t("common.unknown")
+    const days = Math.max(0, Math.floor((Date.now() - ms) / 86400000))
+    if (days === 0) return t("time.today")
+    if (days === 1) return t("time.dayAgoOne")
+    return t("time.daysAgo", { days })
   }
 
   /** @param {string} url */
@@ -1781,15 +2183,24 @@ module.exports = plugin.defineWindow((ctx) => {
     )
   }
 
-  function renderSortControl() {
+  /** @param {TabId} tab */
+  function sortForTab(tab) {
+    const sort = state.prefs.sort
+    if (tab !== "updates" && sort === UPDATE_SORT_OPTION.value) return DEFAULT_PREFS.sort
+    return sort
+  }
+
+  /** @param {TabId} tab */
+  function renderSortControl(tab) {
+    const options = tab === "updates" ? UPDATES_SORT_OPTIONS : SORT_OPTIONS
     return ui.row({ gap: 6, align: "center", shrink: true }, [
       ui.text(t("common.sort"), { size: 13, color: "text-weak" }),
       ui.select({
         key: "sort-select",
-        value: state.prefs.sort,
-        options: localizedOptions(SORT_OPTIONS),
-        disabled: Boolean(state.uninstalling),
-        w: 200,
+        value: sortForTab(tab),
+        options: localizedOptions(options),
+        disabled: Boolean(state.uninstalling || state.upgrading),
+        w: 210,
         onChange: (event) => {
           if (event.value !== undefined) setSort(String(event.value))
         },
@@ -1798,7 +2209,7 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   /**
-   * @param {"usage" | "favorites" | "unused"} tab
+   * @param {"usage" | "favorites" | "unused" | "updates"} tab
    * @param {Array<SkillStat | CatalogSkill>} items
    */
   function renderAuthorFilter(tab, items) {
@@ -1828,7 +2239,7 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   /**
-   * @param {"usage" | "favorites" | "unused"} tab
+   * @param {"usage" | "favorites" | "unused" | "updates"} tab
    * @param {Array<SkillStat | CatalogSkill>} items
    */
   function renderAuthorPanel(tab, items) {
@@ -1882,14 +2293,14 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   /**
-   * @param {"usage" | "favorites" | "unused"} tab
+   * @param {"usage" | "favorites" | "unused" | "updates"} tab
    * @param {Array<SkillStat | CatalogSkill>} items
    */
   function renderListControls(tab, items) {
     return ui.col({ w: "full", gap: 8 }, [
       ui.row({ w: "full", gap: 8, align: "center", wrap: true }, [
         renderAuthorFilter(tab, items),
-        renderSortControl(),
+        renderSortControl(tab),
       ]),
       ...(state.authorFilterOpen[tab] ? [renderAuthorPanel(tab, items)] : []),
     ])
@@ -1913,7 +2324,7 @@ module.exports = plugin.defineWindow((ctx) => {
    * @param {number} width
    */
   function renderSkills(data, width) {
-    const allSkills = sortSkills(data.skills || [], state.prefs.sort)
+    const allSkills = sortSkills(data.skills || [], sortForTab("usage"))
     const selection = authorSelection("usage", allSkills)
     const skills = allSkills.filter((skill) => matchesAuthor(skill, selection))
     /** @type {any[]} */
@@ -1976,7 +2387,7 @@ module.exports = plugin.defineWindow((ctx) => {
    * @param {number} page
    * @param {number} totalPages
    * @param {number} totalItems
-   * @param {"unused" | "favorites"} tab
+   * @param {"unused" | "favorites" | "updates"} tab
    * @param {(page: number) => void} onChange
    */
   function renderPagination(page, totalPages, totalItems, tab, onChange) {
@@ -2050,7 +2461,7 @@ module.exports = plugin.defineWindow((ctx) => {
    * @param {number} width
    */
   function renderUnusedTab(data, width) {
-    const allUnused = sortSkills(data.unused || [], state.prefs.sort)
+    const allUnused = sortSkills(data.unused || [], sortForTab("unused"))
     const selection = authorSelection("unused", allUnused)
     const filtered = allUnused.filter((skill) => matchesAuthor(skill, selection))
     const total = filtered.length
@@ -2134,7 +2545,7 @@ module.exports = plugin.defineWindow((ctx) => {
    * @param {number} width
    */
   function renderFavoritesTab(data, width) {
-    const allItems = sortSkills(favoriteCatalogItems(data), state.prefs.sort)
+    const allItems = sortSkills(favoriteCatalogItems(data), sortForTab("favorites"))
     const selection = authorSelection("favorites", allItems)
     const filtered = allItems.filter((item) => matchesAuthor(item, selection))
     const total = filtered.length
@@ -2208,12 +2619,650 @@ module.exports = plugin.defineWindow((ctx) => {
     return ui.col({ w: "full", gap: 8 }, [renderListControls("favorites", allItems), ...body])
   }
 
+  /**
+   * @param {string} id
+   * @param {boolean} disabled
+   * @param {boolean} busy
+   */
+  function renderUpgradeButton(id, disabled, busy) {
+    return ui.iconButton({
+      key: `upgrade-${id}`,
+      icon: "arrow-up",
+      label: busy ? t("common.upgrading") : t("common.upgrade"),
+      help: busy ? t("common.upgrading") : t("common.upgrade"),
+      size: "small",
+      variant: "ghost",
+      color: "accent",
+      disabled: disabled || busy,
+      cursor: disabled || busy ? "not-allowed" : "pointer",
+      onPress: busy ? undefined : () => void upgradeSkill(id),
+    })
+  }
+
+  /** @param {UpdateSkill} item */
+  function renderUpdateCard(item) {
+    const busyUpgrade = state.upgrading === item.id
+    const busyUninstall = state.uninstalling === item.id
+    const installed = isInstalled(/** @type {SkillStat} */ ({ ...item, daily: [] }))
+    const actionDisabled = Boolean(state.uninstalling || state.upgrading)
+    const uninstallDisabled = actionDisabled || !installed
+    const currentDate = formatDate(item.currentUpdatedAt)
+    const latestDate = formatDate(item.latestUpdatedAt)
+    const behindText =
+      item.daysBehind === null || item.daysBehind === undefined
+        ? t("common.unknown")
+        : item.daysBehind === 1
+          ? t("update.behindOne")
+          : t("update.behind", { days: item.daysBehind })
+    const children = [
+      ui.row({ w: "full", gap: 8, align: "center", justify: "between" }, [
+        ui.col({ gap: 3, grow: 1, shrink: true }, [
+          ui.row({ w: "full", gap: 6, align: "center", wrap: true }, [
+            text(item.id, { size: 13, weight: "semibold", color: "text-strong", mono: true }),
+            ...installedBadges(item),
+          ]),
+          ...renderCardMeta(item),
+        ]),
+        ui.row({ gap: 6, align: "center", shrink: true }, [
+          renderUpgradeButton(item.id, actionDisabled, busyUpgrade),
+          renderFavoriteButton(item.id),
+          renderUninstallButton(item.id, uninstallDisabled, busyUninstall),
+        ]),
+      ]),
+      ui.col({ w: "full", gap: 2 }, [
+        text(t("update.current", { date: currentDate, relative: relativeDays(item.currentUpdatedAt) }), {
+          size: 10,
+          color: "text-weak",
+        }),
+        text(t("update.latest", { date: latestDate, relative: relativeDays(item.latestUpdatedAt) }), {
+          size: 10,
+          color: "text-weak",
+        }),
+        text(behindText, {
+          size: 10,
+          weight: "semibold",
+          color: "status-warning",
+          tabular: true,
+        }),
+      ]),
+      ui.row({ w: "full", gap: 6, align: "center", wrap: true }, [
+        ...(item.lastUsed
+          ? [
+              text(t("card.lastUsed", { date: item.lastUsed }), {
+                size: 10,
+                color: "text-weak",
+                mono: true,
+                noWrap: true,
+              }),
+              text(t(item.total === 1 ? "card.allTimeOne" : "card.allTimeOther", { count: item.total }), {
+                size: 10,
+                color: "text-weak",
+                tabular: true,
+              }),
+            ]
+          : [text(t("card.zeroAllTime"), { size: 10, color: "text-weak", tabular: true })]),
+      ]),
+    ]
+    return ui.col(
+      {
+        key: `update-${item.id}`,
+        w: "full",
+        gap: 6,
+        pad: 10,
+        fill: "surface-1",
+        border: "border-weak",
+        radius: 8,
+        cursor: "pointer",
+        help: t("card.mentionHelp", { id: item.id }),
+        onPress: (event) => handleCardPress(`update-${item.id}`, item.id, event),
+      },
+      children,
+    )
+  }
+
+  /**
+   * @param {StatsData} data
+   * @param {number} width
+   */
+  function renderUpdatesTab(data, width) {
+    const allUpdates = sortSkills(data.updates || [], sortForTab("updates"))
+    const selection = authorSelection("updates", allUpdates)
+    const filtered = allUpdates.filter((item) => matchesAuthor(item, selection))
+    const total = filtered.length
+    const { page, totalPages } = clampPage(state.updatesPage, total)
+    const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+    /** @type {any[]} */
+    const body = []
+    if (allUpdates.length === 0) {
+      body.push(
+        ui.col(
+          {
+            w: "full",
+            gap: 6,
+            pad: 16,
+            align: "center",
+            fill: "surface-1",
+            border: "border-weak",
+            radius: 8,
+          },
+          [
+            ui.icon("circle-check", { size: 22, color: "text-weaker" }),
+            text(t("update.emptyTitle"), { size: 12, weight: "semibold", color: "text-strong" }),
+            text(t("update.emptyHint"), {
+              size: 11,
+              color: "text-weak",
+              textAlign: "center",
+              wrap: true,
+            }),
+          ],
+        ),
+      )
+    } else if (total === 0) {
+      body.push(
+        ui.col(
+          {
+            w: "full",
+            gap: 6,
+            pad: 16,
+            align: "center",
+            fill: "surface-1",
+            border: "border-weak",
+            radius: 8,
+          },
+          [
+            ui.icon("search", { size: 22, color: "text-weaker" }),
+            text(t("update.emptyFilteredTitle"), {
+              size: 12,
+              weight: "semibold",
+              color: "text-strong",
+            }),
+            text(t("usage.emptyFilteredHint"), {
+              size: 11,
+              color: "text-weak",
+              textAlign: "center",
+              wrap: true,
+            }),
+          ],
+        ),
+      )
+    } else {
+      const grid = renderCardGrid(
+        pageItems.map((item) => renderUpdateCard(item)),
+        width,
+      )
+      if (grid) body.push(grid)
+      const pagination = renderPagination(page, totalPages, total, "updates", (next) =>
+        setPage("updatesPage", next),
+      )
+      if (pagination) body.push(pagination)
+    }
+    return ui.col({ w: "full", gap: 8 }, [renderListControls("updates", allUpdates), ...body])
+  }
+
+  /** @param {PluginConfig} config */
+  function syncSettingsEditors(config) {
+    if (settingsEditors.mirror) settingsEditors.mirror.SetText(config.githubMirrorUrl || "")
+    if (settingsEditors.proxyHost) settingsEditors.proxyHost.SetText(config.proxyHost || "")
+    if (settingsEditors.proxyPort) settingsEditors.proxyPort.SetText(String(config.proxyPort || ""))
+  }
+
+  async function loadSettings() {
+    if (settingsState.loading) return
+    settingsState = { ...settingsState, loading: true, error: "" }
+    changed.Fire()
+    let res
+    try {
+      res = await Server.RpcAsync(RPC_ID, "getSettings", {})
+    } catch (error) {
+      res = { ok: false, error: String(error) }
+    }
+    if (disposed) return
+    const result = res && res.ok ? rpcOutput(res) : null
+    if (!result) {
+      const message = res && res.error ? String(res.error) : t("error.serverUnavailable")
+      settingsState = { ...settingsState, loading: false, loaded: false, error: message }
+      changed.Fire()
+      return
+    }
+    const config = /** @type {PluginConfig} */ (result)
+    syncSettingsEditors(config)
+    settingsState = { ...settingsState, loading: false, loaded: true, error: "", config }
+    changed.Fire()
+  }
+
+  /** @param {string} field @param {unknown} value */
+  function updateSettingField(field, value) {
+    if (!settingsState.config) return
+    settingsState = {
+      ...settingsState,
+      config: { ...settingsState.config, [field]: value },
+      status: "",
+      statusOk: false,
+    }
+    changed.Fire()
+  }
+
+  function readSettingsForm() {
+    const base = settingsState.config
+    if (!base) return { error: t("error.unknown") }
+    const mirrorText = settingsEditors.mirror ? settingsEditors.mirror.Text().trim() : base.githubMirrorUrl
+    const hostText = settingsEditors.proxyHost ? settingsEditors.proxyHost.Text().trim() : base.proxyHost
+    const portText = settingsEditors.proxyPort ? settingsEditors.proxyPort.Text().trim() : String(base.proxyPort)
+    const port = Number.parseInt(portText, 10)
+    if (base.githubMode === "custom" && !/^https?:\/\/\S+$/i.test(mirrorText)) {
+      return { error: t("settings.invalidMirror") }
+    }
+    if (base.proxyEnabled) {
+      if (!hostText) return { error: t("settings.invalidHost") }
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return { error: t("settings.invalidPort") }
+    }
+    const safePort = Number.isInteger(port) && port >= 1 && port <= 65535 ? port : base.proxyPort
+    return {
+      config: {
+        ...base,
+        githubMirrorUrl: mirrorText || "https://gh-proxy.com/",
+        proxyHost: hostText || "127.0.0.1",
+        proxyPort: safePort,
+      },
+    }
+  }
+
+  async function saveSettingsForm() {
+    if (settingsState.saving || !settingsState.config) return
+    const form = readSettingsForm()
+    if (!form.config) {
+      Toast.Error(t("settings.saveFailedTitle"), form.error || t("error.unknown"))
+      return
+    }
+    settingsState = { ...settingsState, saving: true, status: "", statusOk: false }
+    changed.Fire()
+    let res
+    try {
+      res = await Server.RpcAsync(RPC_ID, "saveSettings", form.config)
+    } catch (error) {
+      res = { ok: false, error: String(error) }
+    }
+    if (disposed) return
+    const result = res && res.ok ? rpcOutput(res) : null
+    if (result && result.ok) {
+      const config = /** @type {PluginConfig} */ (result.config)
+      syncSettingsEditors(config)
+      settingsState = {
+        ...settingsState,
+        saving: false,
+        config,
+        status: t("settings.savedBody"),
+        statusOk: true,
+      }
+      Toast.Success(t("settings.savedTitle"), t("settings.savedBody"))
+      changed.Fire()
+      await load()
+      return
+    }
+    const message = result && result.message ? result.message : res && res.error ? String(res.error) : t("error.unknown")
+    settingsState = { ...settingsState, saving: false, status: message, statusOk: false }
+    Toast.Error(t("settings.saveFailedTitle"), message)
+    changed.Fire()
+  }
+
+  async function testSettingsConnection() {
+    if (settingsState.saving || !settingsState.config) return
+    const form = readSettingsForm()
+    if (!form.config) {
+      Toast.Error(t("settings.testFailedTitle"), form.error || t("error.unknown"))
+      return
+    }
+    settingsState = { ...settingsState, saving: true, status: "", statusOk: false }
+    changed.Fire()
+    let res
+    try {
+      res = await Server.RpcAsync(RPC_ID, "testConnection", form.config)
+    } catch (error) {
+      res = { ok: false, error: String(error) }
+    }
+    if (disposed) return
+    const result = res && res.ok ? rpcOutput(res) : null
+    if (result && result.ok) {
+      const message = t("settings.testOk", { ms: result.latencyMs })
+      settingsState = { ...settingsState, saving: false, status: message, statusOk: true }
+      Toast.Success(t("settings.testTitle"), message)
+    } else {
+      const detail = result && result.message ? result.message : res && res.error ? String(res.error) : t("error.unknown")
+      settingsState = {
+        ...settingsState,
+        saving: false,
+        status: t("settings.testFailed", { message: detail }),
+        statusOk: false,
+      }
+      Toast.Error(t("settings.testFailedTitle"), detail)
+    }
+    changed.Fire()
+  }
+
+  async function clearPluginCaches() {
+    if (settingsState.saving) return
+    settingsState = { ...settingsState, saving: true, status: "", statusOk: false }
+    changed.Fire()
+    let res
+    try {
+      res = await Server.RpcAsync(RPC_ID, "clearCache", {})
+    } catch (error) {
+      res = { ok: false, error: String(error) }
+    }
+    if (disposed) return
+    const result = res && res.ok ? rpcOutput(res) : null
+    if (result && result.ok) {
+      settingsState = { ...settingsState, saving: false, status: t("settings.cacheCleared"), statusOk: true }
+      Toast.Success(t("settings.cacheClearedTitle"), t("settings.cacheCleared"))
+      changed.Fire()
+      await load()
+      return
+    }
+    const message = res && res.error ? String(res.error) : t("error.unknown")
+    settingsState = { ...settingsState, saving: false, status: message, statusOk: false }
+    Toast.Error(t("settings.saveFailedTitle"), message)
+    changed.Fire()
+  }
+
+  /**
+   * @param {string} key
+   * @param {string} title
+   * @param {string | undefined} description
+   * @param {any} [control]
+   */
+  function settingsRow(key, title, description, control) {
+    if (typeof ui.settingsRow === "function") {
+      return ui.settingsRow({ key, id: key, title, description }, control || undefined)
+    }
+    /** @type {any[]} */
+    const children = [ui.text(title, { size: 13, weight: "semibold", color: "text-strong" })]
+    if (description) children.push(ui.text(description, { size: 11, color: "text-weak", wrap: true }))
+    if (control) children.push(control)
+    return ui.col(
+      {
+        key,
+        w: "full",
+        gap: 4,
+        pad: 10,
+        fill: "surface-1",
+        border: "border-weak",
+        radius: 8,
+      },
+      children,
+    )
+  }
+
+  /**
+   * @param {string} title
+   * @param {any[]} rows
+   */
+  function settingsGroup(title, rows) {
+    if (typeof ui.settingsList === "function") return ui.settingsList({ w: "full", title }, rows)
+    return ui.col({ w: "full", gap: 6 }, [
+      ui.text(title, { size: 12, weight: "semibold", color: "text-weak" }),
+      ...rows,
+    ])
+  }
+
+  function renderSettingsPage() {
+    if (!settingsState.loaded) {
+      if (settingsState.error) {
+        return ui.col({ w: "full", h: "full", pad: 16, gap: 8 }, [
+          ui.text(t("error.loadTitle"), { size: 14, weight: "semibold", color: "status-danger" }),
+          ui.text(settingsState.error, { size: 11, color: "status-danger", wrap: true }),
+          ui.button({
+            key: "settings-retry",
+            text: t("common.retry"),
+            icon: "refresh",
+            size: "small",
+            variant: "outline",
+            onPress: () => void loadSettings(),
+          }),
+        ])
+      }
+      return ui.col({ w: "full", h: "full", pad: 16, gap: 8 }, [
+        ui.row({ gap: 8, align: "center" }, [
+          ui.loader({ size: 14 }),
+          ui.text(t("common.loading"), { size: 12, color: "text-weak" }),
+        ]),
+      ])
+    }
+    const config = settingsState.config
+    if (!config) return null
+    const saving = settingsState.saving
+    const githubModeOptions = [
+      { value: "direct", label: t("settings.githubMode.direct") },
+      { value: "ghproxy", label: t("settings.githubMode.ghproxy") },
+      { value: "custom", label: t("settings.githubMode.custom") },
+    ]
+    const timeoutOptions = [5000, 10000, 20000, 30000].map((ms) => ({
+      value: String(ms),
+      label: t("settings.seconds", { seconds: ms / 1000 }),
+    }))
+    const ttlOptions = [12, 24, 48, 72, 168, 360, 720].map((hours) => ({
+      value: String(hours),
+      label: hours % 24 === 0 ? t("settings.days", { days: hours / 24 }) : t("settings.hours", { hours }),
+    }))
+    const protocolOptions = ["http", "https", "socks5"].map((protocol) => ({
+      value: protocol,
+      label: protocol.toUpperCase(),
+    }))
+
+    /** @type {any[]} */
+    const githubRows = [
+      settingsRow(
+        "setting-github-mode",
+        t("settings.githubMode.title"),
+        t("settings.githubMode.desc"),
+        ui.select({
+          key: "setting-github-mode-select",
+          value: config.githubMode,
+          options: githubModeOptions,
+          disabled: saving,
+          w: 240,
+          onChange: (event) => {
+            if (event.value !== undefined) updateSettingField("githubMode", String(event.value))
+          },
+        }),
+      ),
+    ]
+    if (config.githubMode === "custom") {
+      githubRows.push(
+        settingsRow(
+          "setting-mirror-url",
+          t("settings.mirrorUrl.title"),
+          t("settings.mirrorUrl.desc"),
+          settingsEditors.mirror
+            ? ui.field({
+                key: "setting-mirror-url-field",
+                editor: settingsEditors.mirror,
+                placeholder: "https://gh-proxy.com/",
+                mono: true,
+                w: 300,
+                disabled: saving,
+              })
+            : ui.text(config.githubMirrorUrl, { size: 11, color: "text-weak", mono: true }),
+        ),
+      )
+    }
+    githubRows.push(
+      settingsRow(
+        "setting-gh-token",
+        t("settings.ghToken.title"),
+        t("settings.ghToken.desc"),
+        ui.switch({
+          key: "setting-gh-token-switch",
+          checked: config.useGhToken,
+          disabled: saving,
+          onChange: (event) => updateSettingField("useGhToken", Boolean(event.checked)),
+        }),
+      ),
+      settingsRow(
+        "setting-timeout",
+        t("settings.timeout.title"),
+        t("settings.timeout.desc"),
+        ui.select({
+          key: "setting-timeout-select",
+          value: String(config.timeoutMs),
+          options: timeoutOptions,
+          disabled: saving,
+          w: 140,
+          onChange: (event) => {
+            if (event.value !== undefined) updateSettingField("timeoutMs", Number(event.value))
+          },
+        }),
+      ),
+    )
+
+    const proxyRows = [
+      settingsRow(
+        "setting-proxy-enabled",
+        t("settings.proxyEnabled.title"),
+        t("settings.proxyEnabled.desc"),
+        ui.switch({
+          key: "setting-proxy-enabled-switch",
+          checked: config.proxyEnabled,
+          disabled: saving,
+          onChange: (event) => updateSettingField("proxyEnabled", Boolean(event.checked)),
+        }),
+      ),
+    ]
+    if (config.proxyEnabled) {
+      proxyRows.push(
+        settingsRow(
+          "setting-proxy-protocol",
+          t("settings.proxyProtocol.title"),
+          undefined,
+          ui.select({
+            key: "setting-proxy-protocol-select",
+            value: config.proxyProtocol,
+            options: protocolOptions,
+            disabled: saving,
+            w: 140,
+            onChange: (event) => {
+              if (event.value !== undefined) updateSettingField("proxyProtocol", String(event.value))
+            },
+          }),
+        ),
+        settingsRow(
+          "setting-proxy-host",
+          t("settings.proxyHost.title"),
+          undefined,
+          settingsEditors.proxyHost
+            ? ui.field({
+                key: "setting-proxy-host-field",
+                editor: settingsEditors.proxyHost,
+                placeholder: "127.0.0.1",
+                mono: true,
+                w: 220,
+                disabled: saving,
+              })
+            : ui.text(config.proxyHost, { size: 11, color: "text-weak", mono: true }),
+        ),
+        settingsRow(
+          "setting-proxy-port",
+          t("settings.proxyPort.title"),
+          undefined,
+          settingsEditors.proxyPort
+            ? ui.field({
+                key: "setting-proxy-port-field",
+                editor: settingsEditors.proxyPort,
+                placeholder: "7890",
+                mono: true,
+                w: 110,
+                disabled: saving,
+              })
+            : ui.text(String(config.proxyPort), { size: 11, color: "text-weak", mono: true }),
+        ),
+      )
+    }
+
+    const cacheRows = [
+      settingsRow(
+        "setting-updates-ttl",
+        t("settings.cacheTtl.title"),
+        t("settings.cacheTtl.desc"),
+        ui.select({
+          key: "setting-updates-ttl-select",
+          value: String(config.updatesCacheTtlHours),
+          options: ttlOptions,
+          disabled: saving,
+          w: 140,
+          onChange: (event) => {
+            if (event.value !== undefined) updateSettingField("updatesCacheTtlHours", Number(event.value))
+          },
+        }),
+      ),
+      settingsRow(
+        "setting-clear-cache",
+        t("settings.clearCache.title"),
+        t("settings.clearCache.desc"),
+        ui.button({
+          key: "setting-clear-cache-button",
+          text: t("settings.clearCacheButton"),
+          icon: "trash",
+          size: "small",
+          variant: "outline",
+          disabled: saving,
+          onPress: () => void clearPluginCaches(),
+        }),
+      ),
+    ]
+
+    /** @type {any[]} */
+    const children = [
+      ui.row({ w: "full", align: "center", justify: "between", gap: 8, wrap: true }, [
+        ui.col({ gap: 2, grow: 1, shrink: true }, [
+          text(t("settings.title"), { size: 20, weight: "semibold", color: "text-strong" }),
+          text(t("settings.subtitle"), { size: 12, color: "text-weak", wrap: true }),
+        ]),
+        ui.row({ gap: 6, align: "center", shrink: true }, [
+          ui.button({
+            key: "settings-test",
+            text: t("settings.test"),
+            icon: "globe",
+            size: "small",
+            variant: "outline",
+            disabled: saving,
+            onPress: () => void testSettingsConnection(),
+          }),
+          ui.button({
+            key: "settings-save",
+            text: saving ? t("settings.saving") : t("settings.save"),
+            icon: "check",
+            size: "small",
+            variant: "primary",
+            loading: saving,
+            disabled: saving,
+            onPress: () => void saveSettingsForm(),
+          }),
+        ]),
+      ]),
+    ]
+    if (settingsState.status) {
+      children.push(
+        text(settingsState.status, {
+          size: 11,
+          color: settingsState.statusOk ? "status-success" : "status-danger",
+          wrap: true,
+        }),
+      )
+    }
+    children.push(
+      settingsGroup(t("settings.section.github"), githubRows),
+      settingsGroup(t("settings.section.proxy"), proxyRows),
+      settingsGroup(t("settings.section.cache"), cacheRows),
+    )
+    return ui.col({ w: "full", h: "full", pad: 16, gap: 12, fill: "bg-base", scrollY: true }, children)
+  }
+
   /** @param {StatsData} data */
   function renderTabBar(data) {
     const items = [
       { id: "usage", label: t("tab.usage"), icon: "window-analytics", badge: String(data.totalSkills) },
       { id: "favorites", label: t("tab.favorites"), icon: "star", badge: String(favoriteCatalogItems(data).length) },
       { id: "unused", label: t("tab.unused"), icon: "clock", badge: String(data.unusedTotal) },
+      { id: "updates", label: t("tab.updates"), icon: "arrow-up", badge: String((data.updates || []).length) },
     ]
     if (typeof ui.tabs === "function") {
       return ui.tabs({
@@ -2377,6 +3426,8 @@ module.exports = plugin.defineWindow((ctx) => {
         children.push(renderUnusedTab(data, width))
       } else if (state.prefs.tab === "favorites") {
         children.push(renderFavoritesTab(data, width))
+      } else if (state.prefs.tab === "updates") {
+        children.push(renderUpdatesTab(data, width))
       } else {
         children.push(renderSummary(data))
         const chartKey = `${data.generatedAt}:${data.days ?? "all"}:${state.prefs.includeBuiltins}`
@@ -2398,6 +3449,25 @@ module.exports = plugin.defineWindow((ctx) => {
       )
     }
     return ui.col({ w: "full", h: "full", pad: 12, gap: 10, fill: "bg-base", scrollY: true }, children)
+  }
+
+  if (typeof ctx.AddSettingsPage === "function") {
+    ctx.AddSettingsPage({
+      id: "settings",
+      title: "Skills Manager",
+      description: "Network, proxy and cache settings",
+      icon: "settings-gear",
+      render(view) {
+        const editorVersion = [settingsEditors.mirror, settingsEditors.proxyHost, settingsEditors.proxyPort]
+          .map((editor) => (editor ? editor.Version() : 0))
+          .join(":")
+        return view.Memo(
+          "skills-manager-settings",
+          `${changed.Version()}:${editorVersion}`,
+          () => renderSettingsPage(),
+        )
+      },
+    })
   }
 
   ctx.AddCommand({
@@ -2430,11 +3500,13 @@ module.exports = plugin.defineWindow((ctx) => {
      * @param {any} props
      */
     render(view, props) {
-      const searchVersion = searchEditor ? searchEditor.Version() : 0
+      const editorVersion = [searchEditor, pageEditors.unused, pageEditors.favorites, pageEditors.updates]
+        .map((editor) => (editor ? editor.Version() : 0))
+        .join(":")
       const width = props && typeof props.width === "number" ? props.width : 480
       return view.Memo(
         "skill-usage-panel",
-        `${changed.Version()}:${searchVersion}:${Math.round(width)}`,
+        `${changed.Version()}:${editorVersion}:${Math.round(width)}`,
         () => renderPanel(view, width),
       )
     },
@@ -2459,6 +3531,6 @@ module.exports = plugin.defineWindow((ctx) => {
   })
 
   task.spawn(async () => {
-    await load()
+    await Promise.allSettled([loadSettings(), load()])
   })
 })

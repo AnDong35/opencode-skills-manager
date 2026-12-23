@@ -10,14 +10,16 @@ An OpenCode Desktop GUI plugin for managing locally installed skills: call stati
 ## Features
 
 - **Skill usage statistics**: aggregates every `skill` tool call from the local OpenCode database (`opencode.db`) across all local sessions, subagent sessions and projects, grouped by day.
-- **Three tabs**:
+- **Four tabs**:
   - **Skill Usage**: summary cards (**Skills called**, **Total calls**), a daily calls chart with an inline hover detail card, and the list of skills called in the selected range.
   - **Favorites**: skills you pinned with the star button.
   - **Never called**: every installed skill with zero calls across all local history, paginated at 20 per page.
+  - **Updates**: outdated GitHub-locked skills with author update dates, relative update times, days behind, author filter, pagination and a per-tab upgrade button.
 - **Shared controls across tabs**:
   - Sort rule: calls high-to-low / low-to-high, GitHub stars high-to-low, name A→Z / Z→A. Switching tabs keeps the selected sort.
   - Author filter: multi-select checkbox panel, default **All authors**. **Unknown** is treated as an author and always listed first; **All** / **None** select or clear everything. Each tab remembers its own filter.
-  - **Include built-in skills** toggle: global switch that applies to all three tabs, search results, favorites and counts. Built-in skills (`browser`, `opencode`, `report`) are excluded by default and cannot be uninstalled.
+  - **Include built-in skills** toggle: global switch that applies to all skill list tabs (Skill Usage, Favorites, Never called), search results, favorites and counts. Built-in skills (`browser`, `opencode`, `report`) are excluded by default and cannot be uninstalled.
+- **Updates tab** (far right): detects GitHub-locked skills whose local folder hash differs from the upstream default branch, shows current/latest author update dates, relative update times and days behind; includes author filter, pagination, and a **Days behind: high to low** sort option only in this tab. The upgrade button tries `npx skills update -g -y <skill>` first and falls back to downloading the latest skill files from GitHub when npx fails or is unavailable.
 - **Day-range filter**: last 7 / 14 / 30 / 90 / 180 / 365 days or all time (default: last 30 days).
 - **Live search**: filters all installed skills by name or author on every keystroke; no Enter needed.
 - **GitHub repo label and stars**: cards with a GitHub source show a separate repo row `owner/repo (35.2k)`; clicking it opens the repository on GitHub. Only skills in the `npx skills` global lock file (`~/.agents/.skill-lock.json`) with a GitHub source show a repo and stars. Cards without a repo omit the row; cards with a repo omit the redundant `by <author>` line.
@@ -70,12 +72,25 @@ Point `plugins` in `~/.config/opencode/opencode.jsonc` at the checkout folder, t
 ## Usage
 
 - Open the **Skills Manager** panel from a session's side panel launcher, or run **Skills Manager: Open panel** (`Ctrl/Cmd+Shift+U`, slash command `/skills-manager`).
-- Switch between **Skill Usage**, **Favorites** and **Never called**. The day range, sort rule, author filter and built-in toggle control what is shown.
+- Switch between **Skill Usage**, **Favorites**, **Never called** and **Updates**. The day range, sort rule, author filter and built-in toggle control what is shown.
+- In **Updates**, click the upgrade icon to update a skill (npx first, GitHub download fallback).
 - Click the star on a card to add/remove it from Favorites.
 - Click an install-location tag to open the skill folder; click the repo label (or star count in it) to open GitHub.
 - Double-click a card to insert ` @<skill>` into the composer.
 - Click the trash button to uninstall a skill (confirmation required).
 - Use the top-right **Font** and **Language** dropdowns to adjust text size and interface language.
+
+## Settings
+
+Open **Settings → Skills Manager** to configure network and cache behavior:
+
+- **GitHub access**: GitHub direct (default), `gh-proxy.com` mirror, or a custom mirror prefix (for example `https://gh-proxy.com/`; the original GitHub URL is appended after the prefix).
+- **Use local gh token**: read `gh auth token` when available (default on).
+- **Request timeout**: 5 / 10 / 20 / 30 seconds.
+- **Proxy**: enable it, then choose HTTP / HTTPS / SOCKS5, host and port (default `127.0.0.1:7890`); the detail rows are hidden while disabled. It works with direct GitHub or a mirror and is also passed to `npx skills update`.
+- **Update check cache TTL**: 12 hours / 1 day (default) / 2 / 3 / 7 / 15 / 30 days.
+- **Test connection**, **Save settings**, and **Clear caches** buttons.
+- Settings are stored in `~/.local/share/opencode/skill-usage/config.json`; changing network settings clears the old star/update caches automatically.
 
 ## How it works
 
