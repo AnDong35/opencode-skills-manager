@@ -1138,6 +1138,8 @@ module.exports = plugin.defineWindow((ctx) => {
   }
   /** @type {{ date: string, calls: number, items: { id: string, count: number }[] } | null} */
   let hoveredBar = null
+  /** @type {Set<string>} */
+  let updateIdSet = new Set()
 
   /** @param {Prefs} next */
   function savePrefs(next) {
@@ -1192,7 +1194,9 @@ module.exports = plugin.defineWindow((ctx) => {
       return
     }
 
-    state = { ...state, loading: false, loaded: true, error: "", data: /** @type {StatsData} */ (rpcOutput(res)) }
+    const data = /** @type {StatsData} */ (rpcOutput(res))
+    updateIdSet = new Set((data.updates || []).map((item) => item.id))
+    state = { ...state, loading: false, loaded: true, error: "", data }
     changed.Fire()
   }
 
@@ -1812,10 +1816,23 @@ module.exports = plugin.defineWindow((ctx) => {
    * @param {boolean} busy
    */
   function renderCardActions(skill, disabled, busy) {
-    return ui.row({ gap: 6, align: "center", shrink: true }, [
+    const busyUpgrade = state.upgrading === skill.id
+    const actionDisabled = Boolean(state.uninstalling || state.upgrading)
+    /** @type {any[]} */
+    const children = []
+    if (isUpdatable(skill.id)) {
+      children.push(renderUpgradeButton(skill.id, actionDisabled, busyUpgrade))
+    }
+    children.push(
       renderFavoriteButton(skill.id),
-      renderUninstallButton(skill.id, disabled, busy),
-    ])
+      renderUninstallButton(skill.id, disabled || Boolean(state.upgrading), busy),
+    )
+    return ui.row({ gap: 6, align: "center", shrink: true }, children)
+  }
+
+  /** @param {string} id */
+  function isUpdatable(id) {
+    return updateIdSet.has(id)
   }
 
   /**
