@@ -1,6 +1,6 @@
 {
   "name": "opencode-skills-manager",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "OpenCode Desktop GUI plugin: skill call statistics, search, favorites, GitHub stars, and one-click uninstall",
   "type": "module",
   "license": "MIT",

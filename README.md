@@ -42,7 +42,7 @@ An OpenCode Desktop GUI plugin for managing locally installed skills: call stati
 
 ### From GitHub Releases (recommended)
 
-1. Download the latest `opencode-skills-manager-v0.2.0.zip` from [Releases](https://github.com/AnDong35/opencode-skills-manager/releases).
+1. Download the latest `opencode-skills-manager-v0.3.0.zip` from [Releases](https://github.com/AnDong35/opencode-skills-manager/releases).
 2. Extract it to a permanent folder, for example:
    - Windows: `D:/Tools/opencode-skills-manager`
    - macOS / Linux: `~/tools/opencode-skills-manager`

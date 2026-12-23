@@ -42,7 +42,7 @@
 
 ### 從 GitHub Release 安裝（推薦）
 
-1. 從 [Releases](https://github.com/AnDong35/opencode-skills-manager/releases) 下載最新的 `opencode-skills-manager-v0.2.0.zip`。
+1. 從 [Releases](https://github.com/AnDong35/opencode-skills-manager/releases) 下載最新的 `opencode-skills-manager-v0.3.0.zip`。
 2. 解壓縮到固定目錄，例如：
    - Windows：`D:/Tools/opencode-skills-manager`
    - macOS / Linux：`~/tools/opencode-skills-manager`

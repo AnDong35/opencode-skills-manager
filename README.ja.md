@@ -42,7 +42,7 @@
 
 ### GitHub Releases から（推奨）
 
-1. [Releases](https://github.com/AnDong35/opencode-skills-manager/releases) から最新の `opencode-skills-manager-v0.2.0.zip` をダウンロードします。
+1. [Releases](https://github.com/AnDong35/opencode-skills-manager/releases) から最新の `opencode-skills-manager-v0.3.0.zip` をダウンロードします。
 2. 永続的なフォルダに展開します。例:
    - Windows: `D:/Tools/opencode-skills-manager`
    - macOS / Linux: `~/tools/opencode-skills-manager`

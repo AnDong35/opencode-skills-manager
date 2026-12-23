@@ -42,7 +42,7 @@
 
 ### GitHub Releases에서 설치(권장)
 
-1. [Releases](https://github.com/AnDong35/opencode-skills-manager/releases)에서 최신 `opencode-skills-manager-v0.2.0.zip`을 다운로드합니다.
+1. [Releases](https://github.com/AnDong35/opencode-skills-manager/releases)에서 최신 `opencode-skills-manager-v0.3.0.zip`을 다운로드합니다.
 2. 영구 폴더에 압축을 풉니다. 예:
    - Windows: `D:/Tools/opencode-skills-manager`
    - macOS / Linux: `~/tools/opencode-skills-manager`

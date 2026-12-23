@@ -1,7 +1,7 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "skill-usage"
 name = "Skills Manager"
-version = "0.2.0"
+version = "0.3.0"
 contract = "1.22"
 entry = "init.js"
 description = "Skill call statistics, search, favorites, GitHub stars, and one-click uninstall"
