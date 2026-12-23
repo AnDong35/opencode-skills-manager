@@ -1,0 +1,18 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "skill-usage"
+name = "Skills Manager"
+version = "0.2.0"
+contract = "1.22"
+entry = "init.js"
+description = "Skill call statistics, search, favorites, GitHub stars, and one-click uninstall"
+capabilities = ["server-rpc"]
+authors = ["AnDong35"]
+license = "MIT"
+
+[[stores]]
+name = "prefs"
+scope = "global"
+
+[[stores]]
+name = "favorites"
+scope = "global"

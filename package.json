@@ -1,0 +1,42 @@
+{
+  "name": "opencode-skills-manager",
+  "version": "0.2.0",
+  "description": "OpenCode Desktop GUI plugin: skill call statistics, search, favorites, GitHub stars, and one-click uninstall",
+  "type": "module",
+  "license": "MIT",
+  "author": "AnDong35",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AnDong35/opencode-skills-manager.git"
+  },
+  "homepage": "https://github.com/AnDong35/opencode-skills-manager#readme",
+  "bugs": {
+    "url": "https://github.com/AnDong35/opencode-skills-manager/issues"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./rpc": "./src/rpc.ts",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": [
+    "src",
+    "gui",
+    "README.md",
+    "README.*.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "skills",
+    "skills-manager",
+    "usage",
+    "favorites"
+  ],
+  "dependencies": {
+    "@opencode/plugin": "^2.6.7"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2"
+  }
+}
