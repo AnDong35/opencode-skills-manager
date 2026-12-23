@@ -2,10 +2,12 @@
 
 [English](README.md) | **简体中文** | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [日本語](README.ja.md)
 
+[![npm version](https://img.shields.io/npm/v/opencode-skills-manager)](https://www.npmjs.com/package/opencode-skills-manager)
+[![npm downloads](https://img.shields.io/npm/dm/opencode-skills-manager)](https://www.npmjs.com/package/opencode-skills-manager)
 [![GitHub release](https://img.shields.io/github/v/release/AnDong35/opencode-skills-manager)](https://github.com/AnDong35/opencode-skills-manager/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-一个用于管理本机已安装 skill 的 OpenCode Desktop GUI 插件：统计本地所有 OpenCode 会话中的 skill 调用、实时搜索、收藏、GitHub star、作者筛选、分页以及一键卸载。
+一个用于管理本机已安装 skill 的 OpenCode Desktop GUI 插件：统计本地所有 OpenCode 会话中的 skill 调用、实时搜索、收藏、GitHub star、作者筛选、待更新检测与一键升级、网络/代理设置、分页、五种语言以及一键卸载。
 
 ## 功能特性
 
@@ -40,7 +42,15 @@
 
 ## 安装
 
-### 从 GitHub Release 安装（推荐）
+### 从 npm 安装（推荐）
+
+```sh
+opencode plugin add opencode-skills-manager@latest
+```
+
+安装后重启或重载 OpenCode Desktop，首次使用需在 **设置 → 扩展 → 插件** 中批准 **Skills Manager** 及其 `server-rpc` 能力。
+
+### 从 GitHub Release 安装（手动 / 离线）
 
 1. 从 [Releases](https://github.com/AnDong35/opencode-skills-manager/releases) 下载最新的 `opencode-skills-manager-v0.3.0.zip`。
 2. 解压到一个固定目录，例如：

@@ -1,7 +1,7 @@
 {
   "name": "opencode-skills-manager",
   "version": "0.3.0",
-  "description": "OpenCode Desktop GUI plugin: skill call statistics, search, favorites, GitHub stars, and one-click uninstall",
+  "description": "OpenCode Desktop GUI plugin: skill usage stats, search, favorites, outdated-skill updates, GitHub mirror/proxy settings, and one-click uninstall",
   "type": "module",
   "license": "MIT",
   "author": "AnDong35",
@@ -28,9 +28,12 @@
   "keywords": [
     "opencode",
     "opencode-plugin",
+    "opencode-desktop",
+    "ai-agents",
     "skills",
     "skills-manager",
-    "usage",
+    "skill-management",
+    "usage-statistics",
     "favorites"
   ],
   "dependencies": {

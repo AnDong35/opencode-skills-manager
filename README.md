@@ -2,10 +2,12 @@
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [日本語](README.ja.md)
 
+[![npm version](https://img.shields.io/npm/v/opencode-skills-manager)](https://www.npmjs.com/package/opencode-skills-manager)
+[![npm downloads](https://img.shields.io/npm/dm/opencode-skills-manager)](https://www.npmjs.com/package/opencode-skills-manager)
 [![GitHub release](https://img.shields.io/github/v/release/AnDong35/opencode-skills-manager)](https://github.com/AnDong35/opencode-skills-manager/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-An OpenCode Desktop GUI plugin for managing locally installed skills: call statistics across every local OpenCode session, live search, favorites, GitHub star counts, author filters, pagination, and one-click uninstall.
+An OpenCode Desktop GUI plugin for managing locally installed skills: call statistics across every local OpenCode session, live search, favorites, GitHub star counts, author filters, outdated-skill detection with one-click updates, network/proxy settings, pagination, five languages, and one-click uninstall.
 
 ## Features
 
@@ -40,7 +42,15 @@ An OpenCode Desktop GUI plugin for managing locally installed skills: call stati
 
 ## Installation
 
-### From GitHub Releases (recommended)
+### From npm (recommended)
+
+```sh
+opencode plugin add opencode-skills-manager@latest
+```
+
+Restart or reload OpenCode Desktop after installing. The first time, approve **Skills Manager** and its `server-rpc` capability in **Settings → Extensions → Plugins**.
+
+### From GitHub Releases (manual / offline)
 
 1. Download the latest `opencode-skills-manager-v0.3.0.zip` from [Releases](https://github.com/AnDong35/opencode-skills-manager/releases).
 2. Extract it to a permanent folder, for example:

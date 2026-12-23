@@ -2,10 +2,12 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | **한국어** | [日本語](README.ja.md)
 
+[![npm version](https://img.shields.io/npm/v/opencode-skills-manager)](https://www.npmjs.com/package/opencode-skills-manager)
+[![npm downloads](https://img.shields.io/npm/dm/opencode-skills-manager)](https://www.npmjs.com/package/opencode-skills-manager)
 [![GitHub release](https://img.shields.io/github/v/release/AnDong35/opencode-skills-manager)](https://github.com/AnDong35/opencode-skills-manager/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-로컬에 설치된 스킬을 관리하는 OpenCode Desktop GUI 플러그인입니다. 모든 로컬 OpenCode 세션의 스킬 호출 통계, 실시간 검색, 즐겨찾기, GitHub 스타 수, 작성자 필터, 페이지네이션, 원클릭 제거 기능을 제공합니다.
+로컬에 설치된 스킬을 관리하는 OpenCode Desktop GUI 플러그인입니다. 모든 로컬 OpenCode 세션의 스킬 호출 통계, 실시간 검색, 즐겨찾기, GitHub 스타 수, 작성자 필터, 업데이트 가능한 스킬 감지 및 원클릭 업데이트, 네트워크/프록시 설정, 페이지네이션, 5개 언어, 원클릭 제거 기능을 제공합니다.
 
 ## 주요 기능
 
@@ -40,7 +42,15 @@
 
 ## 설치
 
-### GitHub Releases에서 설치(권장)
+### npm에서 설치(권장)
+
+```sh
+opencode plugin add opencode-skills-manager@latest
+```
+
+설치 후 OpenCode Desktop을 재시작하거나 리로드하고, 처음 사용할 때 **설정 → 확장 → 플러그인**에서 **Skills Manager**와 `server-rpc` 권한을 승인합니다.
+
+### GitHub Releases에서 설치(수동 / 오프라인)
 
 1. [Releases](https://github.com/AnDong35/opencode-skills-manager/releases)에서 최신 `opencode-skills-manager-v0.3.0.zip`을 다운로드합니다.
 2. 영구 폴더에 압축을 풉니다. 예:

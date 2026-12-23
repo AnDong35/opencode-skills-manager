@@ -2,10 +2,12 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | **日本語**
 
+[![npm version](https://img.shields.io/npm/v/opencode-skills-manager)](https://www.npmjs.com/package/opencode-skills-manager)
+[![npm downloads](https://img.shields.io/npm/dm/opencode-skills-manager)](https://www.npmjs.com/package/opencode-skills-manager)
 [![GitHub release](https://img.shields.io/github/v/release/AnDong35/opencode-skills-manager)](https://github.com/AnDong35/opencode-skills-manager/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-ローカルにインストールされたスキルを管理する OpenCode Desktop GUI プラグインです。すべてのローカル OpenCode セッションのスキル呼び出し統計、ライブ検索、お気に入り、GitHub スター数、作者フィルター、ページネーション、ワンクリックアンインストールを提供します。
+ローカルにインストールされたスキルを管理する OpenCode Desktop GUI プラグインです。すべてのローカル OpenCode セッションのスキル呼び出し統計、ライブ検索、お気に入り、GitHub スター数、作者フィルター、更新可能なスキルの検出とワンクリック更新、ネットワーク/プロキシ設定、ページネーション、5 言語、ワンクリックアンインストールを提供します。
 
 ## 機能
 
@@ -40,7 +42,15 @@
 
 ## インストール
 
-### GitHub Releases から（推奨）
+### npm からインストール（推奨）
+
+```sh
+opencode plugin add opencode-skills-manager@latest
+```
+
+インストール後に OpenCode Desktop を再起動またはリロードし、初回は **設定 → 拡張機能 → プラグイン** で **Skills Manager** と `server-rpc` 権限を承認します。
+
+### GitHub Releases から（手動 / オフライン）
 
 1. [Releases](https://github.com/AnDong35/opencode-skills-manager/releases) から最新の `opencode-skills-manager-v0.3.0.zip` をダウンロードします。
 2. 永続的なフォルダに展開します。例:
